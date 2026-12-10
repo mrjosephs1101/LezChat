@@ -1,0 +1,13 @@
+{
+  "name": "lezchat",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
+    "@vercel/blob": "^2.9.0",
+    "@neon/realtime": "^0.1.2"
+  }
+}
