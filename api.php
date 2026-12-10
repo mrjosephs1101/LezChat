@@ -1,10 +1,10 @@
 <?php
 // LezChat JSON API for a MySQL database.
 // Replace these values with the database details shown in your InfinityFree control panel.
-$dbHost = 'YOUR_DATABASE_HOST';
-$dbName = 'YOUR_DATABASE_NAME';
-$dbUser = 'YOUR_DATABASE_USERNAME';
-$dbPassword = 'YOUR_DATABASE_PASSWORD';
+$dbHost = 'sql110.infinityfree.com';
+$dbName = 'if0_43237822_lezchat';
+$dbUser = 'if0_43237822';
+$dbPassword = 'tKiQVBHEp5W';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
