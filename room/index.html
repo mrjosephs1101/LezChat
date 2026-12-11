@@ -239,7 +239,7 @@
       if (polling || !displayName) return;
       polling = true;
       try {
-        const data = await apiRequest('/api.php?action=messages&code=' + encodeURIComponent(code) + '&after=' + lastMessageId);
+        const data = await apiRequest('/api?action=messages&code=' + encodeURIComponent(code) + '&after=' + lastMessageId);
         if (data.messages.length) {
           messages.push(...data.messages);
           lastMessageId = data.messages[data.messages.length - 1].id;
@@ -269,7 +269,7 @@
         joinButton.textContent = 'Connecting…';
         joinError.classList.add('hidden');
         try {
-          await apiRequest('/api.php', {
+          await apiRequest('/api', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json'
@@ -317,7 +317,7 @@
       const sendButton = messageForm.querySelector('button[type="submit"]');
       sendButton.disabled = true;
       try {
-        await apiRequest('/api.php', {
+        await apiRequest('/api', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json'
@@ -365,7 +365,7 @@
         imageUpload.value = '';
         return;
       }
-      if (file.size > 2 * 1024 * 1024) {
+      if (file.size > 5 * 1024 * 1024) {
         showComposerError('That image is over 2 MB. Please choose a smaller file.');
         imageUpload.value = '';
         return;
