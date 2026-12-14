@@ -65,6 +65,7 @@
         </div>
         <div class="flex shrink-0 items-center gap-2">
           <button id="start-call" type="button" class="focus-ring rounded-[var(--radius)] bg-[var(--color-primary)] px-3 py-2 text-xs font-semibold text-white transition hover:brightness-110 sm:px-4">Video call</button>
+          <button id="theme-toggle" type="button" class="focus-ring rounded-[var(--radius)] border border-[var(--color-border)] px-3 py-2 text-xs font-semibold text-[var(--color-text)] transition hover:bg-[var(--color-bg)]" aria-label="Switch color theme">Dark theme</button>
           <button id="copy-code" type="button" class="focus-ring rounded-[var(--radius)] border border-[var(--color-border)] px-3 py-2 text-xs font-semibold text-[var(--color-text)] transition hover:bg-[var(--color-bg)]">Copy code</button>
         </div>
       </header>
@@ -89,12 +90,12 @@
         <form id="message-form" class="shrink-0 border-t border-[var(--color-border)] bg-[var(--color-surface)] p-4 sm:px-6 sm:py-5">
           <p id="composer-error" class="mb-2 hidden text-sm text-[var(--color-danger)]" role="alert"></p>
           <div class="flex items-end gap-2 sm:gap-3">
-            <label for="image-upload" class="upload-label focus-ring flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius)] border border-[var(--color-border)] text-xl text-[var(--color-primary)] transition hover:bg-[var(--color-soft)]" title="Attach an image or GIF" aria-label="Attach an image or GIF">＋</label>
-            <input id="image-upload" type="file" accept="image/png,image/jpeg,image/gif,image/webp" class="hidden">
+            <label for="image-upload" class="upload-label focus-ring flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius)] border border-[var(--color-border)] text-xl text-[var(--color-primary)] transition hover:bg-[var(--color-soft)]" title="Attach an image, GIF, or audio file" aria-label="Attach an image, GIF, or audio file">＋</label>
+            <input id="image-upload" type="file" accept="image/png,image/jpeg,image/gif,image/webp,audio/*" class="hidden">
             <textarea id="message-input" rows="1" maxlength="12000" placeholder="Write a message…" aria-label="Write a message" class="focus-ring max-h-32 min-h-11 flex-1 resize-y rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-bg)] px-4 py-3 text-sm leading-5 text-[var(--color-text)] placeholder:text-[var(--color-muted)]"></textarea>
             <button type="submit" class="focus-ring h-11 shrink-0 rounded-[var(--radius)] bg-[var(--color-primary)] px-4 font-semibold text-[var(--color-primary-contrast)] transition hover:brightness-110 sm:px-6">Send <span aria-hidden="true">↑</span></button>
           </div>
-          <p class="mt-2 pl-1 text-[11px] text-[var(--color-muted)]">Live messages · Images & GIFs up to 2 MB</p>
+          <p class="mt-2 pl-1 text-[11px] text-[var(--color-muted)]">Live messages · Images, GIFs & audio up to 2 MB each</p>
         </form>
       </div>
     </section>
@@ -118,10 +119,13 @@
         <footer id="call-actions" class="flex flex-wrap items-center justify-center gap-2 border-t border-white/10 bg-slate-950 px-4 py-4">
           <button id="mute-call" class="rounded-xl border border-white/15 px-4 py-2.5 text-sm font-semibold hover:bg-white/10">Mute mic</button>
           <button id="camera-call" class="rounded-xl border border-white/15 px-4 py-2.5 text-sm font-semibold hover:bg-white/10">Turn camera off</button>
+          <button id="share-screen" class="rounded-xl border border-white/15 px-4 py-2.5 text-sm font-semibold hover:bg-white/10">Share screen</button>
+          <button id="pip-call" class="rounded-xl border border-white/15 px-4 py-2.5 text-sm font-semibold hover:bg-white/10">Picture-in-picture</button>
           <button id="call-settings" class="rounded-xl border border-white/15 px-4 py-2.5 text-sm font-semibold hover:bg-white/10">Settings</button>
           <button id="end-call" class="rounded-xl bg-rose-600 px-5 py-2.5 text-sm font-semibold hover:bg-rose-500">End call</button>
         </footer>
-        <p class="px-5 pb-4 text-center text-[11px] leading-5 text-slate-400">Calls use peer-to-peer WebRTC with a public STUN server. Camera and microphone permissions are needed; location is not required. Calls need HTTPS and the signaling API/database online.</p>
+        <form id="call-message-form" class="flex gap-2 border-t border-white/10 bg-slate-900 p-3"><input id="call-message-input" maxlength="12000" class="min-w-0 flex-1 rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm text-white placeholder:text-slate-400" placeholder="Send a chat message during the call…" aria-label="Message during call"><button class="rounded-lg bg-[var(--color-primary)] px-4 py-2 text-sm font-semibold text-white">Send</button></form>
+        <p class="px-5 pb-4 text-center text-[11px] leading-5 text-slate-400">Calls use peer-to-peer WebRTC. HTTPS and the signaling database are required. Browsers may suspend calls or notifications in the background; keep LezChat open for best reliability.</p>
       </div>
     </section>
   </main>
@@ -145,12 +149,30 @@
     const connectionStatus = document.querySelector('#connection-status');
     let displayName = '';
     let messages = [];
-    let selectedImage = null;
+    let selectedAttachment = null;
     let lastMessageId = 0;
     let polling = false;
+    const roomPeerId = sessionStorage.getItem('lezchat_peer') || crypto.randomUUID().replaceAll('-', '');
+    sessionStorage.setItem('lezchat_peer', roomPeerId);
+    let presenceCursor = 0;
+    const greetedPeers = new Set();
 
     document.querySelector('#header-code').textContent = code || '------';
     document.querySelector('#gate-code').textContent = code || '------';
+
+    function applyTheme() {
+      const dark = readCookie('lezchat_theme') === 'dark';
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      const toggle = document.querySelector('#theme-toggle');
+      if (toggle) toggle.textContent = dark ? 'Light theme' : 'Dark theme';
+    }
+
+    function rememberRoom(room) {
+      let rooms = [];
+      try { rooms = JSON.parse(readCookie('lezchat_rooms') || '[]'); } catch {}
+      rooms = [room, ...rooms.filter((item) => item !== room)].slice(0, 8);
+      saveCookie('lezchat_rooms', JSON.stringify(rooms), 365);
+    }
 
     function readCookie(name) {
       const prefix = name + '=';
@@ -229,6 +251,20 @@
           image.loading = 'lazy';
           bubble.append(image);
         }
+        if (message.audio) {
+          const audioWrap = document.createElement('div');
+          audioWrap.className = 'mt-2 min-w-[220px] max-w-full';
+          const audio = document.createElement('audio');
+          audio.controls = true;
+          audio.preload = 'none';
+          audio.src = message.audio;
+          audio.className = 'w-full';
+          const filename = document.createElement('p');
+          filename.className = 'mt-1 text-xs opacity-80';
+          filename.textContent = message.audioName || 'Audio attachment';
+          audioWrap.append(audio, filename);
+          bubble.append(audioWrap);
+        }
         row.append(bubble);
         messageList.append(row);
       }
@@ -247,6 +283,7 @@
         }
         connectionStatus.textContent = 'Connected · Messages sync across devices in this room.';
         connectionStatus.classList.remove('text-[var(--color-danger)]');
+        window.lezChatRefresh = loadNewMessages;
       } catch (error) {
         connectionStatus.textContent = 'Connection interrupted · Trying to reconnect…';
         showComposerError(error.message);
@@ -281,12 +318,18 @@
           });
           displayName = name;
           saveCookie('lezchat_name', displayName, 365);
+          rememberRoom(code);
+          window.lezChatName = displayName;
           nameGate.classList.add('hidden');
           chatView.classList.remove('hidden');
           chatView.classList.add('flex');
           await loadNewMessages();
+          await pulsePresence();
           messageInput.focus();
-          window.setInterval(loadNewMessages, 2000);
+          window.setInterval(loadNewMessages, 1600);
+          window.setInterval(pulsePresence, 15000);
+          window.setInterval(loadPresence, 2500);
+          if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
         } catch (error) {
           showJoinError(error.message);
         } finally {
@@ -294,6 +337,46 @@
           joinButton.innerHTML = 'Join the chat <span aria-hidden="true">→</span>';
         }
       });
+    }
+
+    applyTheme();
+    document.querySelector('#theme-toggle').addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      saveCookie('lezchat_theme', next, 365);
+      applyTheme();
+    });
+
+    async function pulsePresence() {
+      if (!displayName) return;
+      try {
+        const result = await apiRequest('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'presence', code, peerId: roomPeerId, name: displayName }) });
+        if (result.joined && !greetedPeers.has(result.id)) {
+          greetedPeers.add(result.id);
+          addJoinNotice(displayName);
+        }
+      } catch {}
+    }
+
+    async function loadPresence() {
+      if (!displayName) return;
+      try {
+        const data = await apiRequest(`/api?action=presence&code=${encodeURIComponent(code)}&after=${presenceCursor}`);
+        for (const person of data.people || []) {
+          presenceCursor = Math.max(presenceCursor, Number(person.id));
+          if (person.peerId === roomPeerId || greetedPeers.has(person.id)) continue;
+          greetedPeers.add(person.id);
+          addJoinNotice(person.name);
+        }
+      } catch {}
+    }
+
+    function addJoinNotice(name) {
+      const options = [`${name} popped in!`, `A wild ${name} appeared!`, `It's-a-me! ${name}!`];
+      const note = document.createElement('p');
+      note.className = 'my-1 text-center text-xs font-semibold text-[var(--color-primary)]';
+      note.textContent = options[Math.floor(Math.random() * options.length)];
+      messageList.append(note);
+      messageList.scrollTop = messageList.scrollHeight;
     }
 
     document.querySelector('#copy-code').addEventListener('click', async (event) => {
@@ -312,7 +395,7 @@
     messageForm.addEventListener('submit', async (event) => {
       event.preventDefault();
       const text = messageInput.value.trim();
-      if (!text && !selectedImage) return;
+      if (!text && !selectedAttachment) return;
       composerError.classList.add('hidden');
       const sendButton = messageForm.querySelector('button[type="submit"]');
       sendButton.disabled = true;
@@ -325,16 +408,19 @@
           body: JSON.stringify({
             action: 'send',
             code,
-            sender: displayName,
-            text,
-            imageData: selectedImage?.data || '',
-            imageName: selectedImage?.name || ''
+                          sender: displayName,
+              text,
+              imageData: selectedAttachment?.kind === 'image' ? selectedAttachment.data : '',
+              imageName: selectedAttachment?.kind === 'image' ? selectedAttachment.name : '',
+              audioData: selectedAttachment?.kind === 'audio' ? selectedAttachment.data : '',
+              audioName: selectedAttachment?.kind === 'audio' ? selectedAttachment.name : '',
+              audioType: selectedAttachment?.kind === 'audio' ? selectedAttachment.type : ''
           })
         });
         messageInput.value = '';
         messageInput.style.height = '';
         messageInput.placeholder = 'Write a message…';
-        selectedImage = null;
+        selectedAttachment = null;
         imageUpload.value = '';
         await loadNewMessages();
       } catch (error) {
@@ -360,31 +446,30 @@
       composerError.classList.add('hidden');
       const file = imageUpload.files?.[0];
       if (!file) return;
-      if (!['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(file.type)) {
-        showComposerError('Please choose a PNG, JPEG, GIF, or WebP image.');
+      const imageTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+      const audioTypes = ['audio/mpeg', 'audio/wav', 'audio/x-wav', 'audio/ogg', 'audio/mp4', 'audio/aac', 'audio/webm', 'audio/flac'];
+      const kind = imageTypes.includes(file.type) ? 'image' : audioTypes.includes(file.type) ? 'audio' : '';
+      if (!kind) {
+        showComposerError('Choose a PNG, JPEG, GIF, WebP, or supported audio file.');
         imageUpload.value = '';
         return;
       }
-      if (file.size > 5 * 1024 * 1024) {
-        showComposerError('That image is over 2 MB. Please choose a smaller file.');
+      if (file.size > 2 * 1024 * 1024) {
+        showComposerError('That file is over 2 MB. Please choose a smaller file.');
         imageUpload.value = '';
         return;
       }
       const reader = new FileReader();
       reader.addEventListener('load', () => {
-        selectedImage = {
-          data: reader.result,
-          name: file.name
-        };
-        messageInput.placeholder = 'Image ready — add a message or press Send';
+        selectedAttachment = { data: reader.result, name: file.name, type: file.type, kind };
+        messageInput.placeholder = `${kind === 'audio' ? 'Audio' : 'Image'} ready — add a message or press Send`;
         messageInput.focus();
       });
-      reader.addEventListener('error', () => showComposerError('Could not read that image. Please try another one.'));
+      reader.addEventListener('error', () => showComposerError('Could not read that file. Please try another one.'));
       reader.readAsDataURL(file);
     });
 
   </script>
-  <script src="/realtime.js"></script>
   <script src="/call.js"></script>
   <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js').catch(() => {});</script>
 </body>
