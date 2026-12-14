@@ -8,7 +8,7 @@ self.addEventListener('activate', (event) => {
 });
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  if (event.request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.endsWith('/api.php') || url.pathname === '/api.php') return;
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname === '/api') return;
   event.respondWith(fetch(event.request).then((response) => {
     if (response.ok && (url.pathname === '/' || url.pathname === '/room' || url.pathname.endsWith('.css') || url.pathname.endsWith('.webmanifest'))) {
       const copy = response.clone();

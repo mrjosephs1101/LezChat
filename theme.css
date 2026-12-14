@@ -15,6 +15,24 @@
   --radius-pill: 999px;
 }
 
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-primary: #ff55ad;
+  --color-primary-contrast: #28111f;
+  --color-bg: #171219;
+  --color-surface: #211923;
+  --color-text: #fff2fa;
+  --color-muted: #c0aeba;
+  --color-border: #443340;
+  --color-soft: #352332;
+  --color-success: #67d6b3;
+  --color-danger: #ff8390;
+}
+
+:root:not([data-theme="dark"]) {
+  color-scheme: light;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -27,13 +45,17 @@ body {
 }
 
 button,
-input {
+input,
+textarea,
+select {
   font: inherit;
 }
 
 button,
 a,
-input {
+input,
+textarea,
+select {
   -webkit-tap-highlight-color: transparent;
 }
 
