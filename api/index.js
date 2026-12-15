@@ -1,512 +1,254 @@
-import { neon } from '@neondatabase/serverless';
-import { put } from '@vercel/blob';
-import { randomInt, randomUUID } from 'node:crypto';
+const {
+  neon
+} = require('@neondatabase/serverless');
 
-export const config = {
-  api: {
-    bodyParser: {
-      sizeLimit: '4mb'
-    }
-  }
-};
+const roomCodeIsValid = (value) => /^[A-Z0-9]{6}$/.test(value);
+const peerIdIsValid = (value) => /^[A-Za-z0-9_-]{16,80}$/.test(value);
+const callIdIsValid = (value) => /^[a-f0-9]{32}$/.test(value);
+const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
-const MAX_IMAGE_DATA_CHARS = 3_000_000;
-const ALLOWED_SIGNAL_TYPES = new Set([
-  'offer',
-  'answer',
-  'ice',
-  'hangup',
-  'reject',
-  'busy'
-]);
-
-let sqlClient;
-
-function getSql() {
-  const connectionString =
-    process.env.LC_STORAGE_POSTGRES_URL ||
-    process.env.DATABASE_URL ||
-    process.env.POSTGRES_URL;
-
-  if (!connectionString) {
-    throw new Error(
-      'Missing database connection. Configure LC_STORAGE_POSTGRES_URL in Vercel.'
-    );
-  }
-
-  if (!sqlClient) {
-    sqlClient = neon(connectionString);
-  }
-
-  return sqlClient;
+function send(res, status, body) {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+  return res.status(status).json(body);
 }
 
-function respond(res, status, data) {
-  return res.status(status).json(data);
+function cleanName(value, max = 32) {
+  return String(value || '').trim().slice(0, max);
 }
 
-function validRoomCode(code) {
-  return /^[A-Z0-9]{6}$/.test(code);
-}
-
-function queryValue(value) {
-  return Array.isArray(value) ? value[0] : value;
-}
-
-function parseRequestBody(req) {
-  let body;
+function validDataUrl(data, prefix, maxBytes) {
+  if (!data) return true;
+  if (typeof data !== 'string' || data.length > Math.ceil(maxBytes * 4 / 3) + 256) return false;
+  const match = data.match(prefix);
+  if (!match) return false;
   try {
-    body = req.body;
-  } catch {
-    return null;
-  }
-
-  if (body && typeof body === 'object' && !Buffer.isBuffer(body) && !Array.isArray(body)) {
-    return body;
-  }
-
-  if (typeof body === 'string') {
-    try {
-      const parsed = JSON.parse(body);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed;
-      }
-    } catch {
-      // Handled by the validation response below.
-    }
-  }
-
-  return null;
-}
-
-function makeRoomCode() {
-  let code = '';
-  for (let i = 0; i < 6; i += 1) {
-    code += ROOM_ALPHABET[randomInt(ROOM_ALPHABET.length)];
-  }
-  return code;
-}
-
-function parseSignalPayload(value) {
-  const raw = value === undefined ? '{}' : value;
-  let parsed;
-
-  if (typeof raw === 'string') {
-    if (Buffer.byteLength(raw, 'utf8') > 500_000) {
-      throw new Error('oversized');
-    }
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      throw new Error('invalid');
-    }
-  } else {
-    parsed = raw;
-    if (Buffer.byteLength(JSON.stringify(parsed), 'utf8') > 500_000) {
-      throw new Error('oversized');
-    }
-  }
-
-  return parsed;
-}
-
-function isLezChatBlobUrl(value) {
-  try {
-    const url = new URL(value);
-    return (
-      url.protocol === 'https:' &&
-      url.hostname.endsWith('.public.blob.vercel-storage.com') &&
-      url.pathname.startsWith('/lezchat/images/')
-    );
+    return Buffer.from(match[1], 'base64').length <= maxBytes;
   } catch {
     return false;
   }
 }
 
-function decodeImageData(imageData) {
-  if (typeof imageData !== 'string' || imageData.length > MAX_IMAGE_DATA_CHARS) {
-    throw new Error('invalid-image');
-  }
-
-  const match = /^data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(
-    imageData
-  );
-
-  if (!match) {
-    throw new Error('invalid-image');
-  }
-
-  const [, mimeSubtype, encoded] = match;
-  const buffer = Buffer.from(encoded, 'base64');
-
-  if (
-    buffer.length === 0 ||
-    buffer.length > MAX_IMAGE_BYTES ||
-    buffer.toString('base64') !== encoded
-  ) {
-    throw new Error('invalid-image');
-  }
-
-  return {
-    buffer,
-    mimeSubtype,
-    extension: mimeSubtype === 'jpeg' ? 'jpg' : mimeSubtype
-  };
-}
-
-async function uploadImage(image) {
-  if (!process.env.BLOB_READ_WRITE_TOKEN) {
-    throw new Error('blob-not-configured');
-  }
-
-  const blob = await put(
-    `lezchat/images/${randomUUID()}.${image.extension}`,
-    image.buffer,
-    {
-      access: 'public',
-      contentType: `image/${image.mimeSubtype}`,
-      addRandomSuffix: false
-    }
-  );
-
-  return blob.url;
-}
-async function handlePost(req, res) {
-  const body = parseRequestBody(req);
-  if (!body) {
-    return respond(res, 400, { error: 'Send a valid JSON request.' });
-  }
-
-  const action = String(body.action ?? '');
-  const sql = getSql();
-
-  if (action === 'create') {
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      const code = makeRoomCode();
-
-      try {
-        await sql`
-          INSERT INTO rooms (code)
-          VALUES (${code})
-        `;
-        return respond(res, 201, { code });
-      } catch (error) {
-        if (error?.code === '23505') {
-          continue;
-        }
-        throw error;
-      }
-    }
-
-    return respond(res, 503, {
-      error: 'Could not create a unique room code. Please try again.'
+module.exports = async function handler(req, res) {
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) return send(res, 503, {
+    error: 'Neon is not configured. Add DATABASE_URL in Vercel project environment variables.'
+  });
+  if (!['GET', 'POST'].includes(req.method)) {
+    res.setHeader('Allow', 'GET, POST');
+    return send(res, 405, {
+      error: 'This request method is not supported.'
     });
   }
-
-  const code = String(body.code ?? '').trim().toUpperCase();
-  if (!validRoomCode(code)) {
-    return respond(res, 400, {
-      error: 'Chat codes must contain six letters or numbers.'
-    });
-  }
-
-  if (action === 'join') {
-    const rows = await sql`
-      SELECT code
-      FROM rooms
-      WHERE code = ${code}
-      LIMIT 1
-    `;
-
-    if (rows.length === 0) {
-      return respond(res, 404, {
-        error: 'That chat room was not found. Check the code and try again.'
-      });
-    }
-
-    return respond(res, 200, { ok: true });
-  }
-
-  if (action === 'signal') {
-    const callId = String(body.callId ?? '');
-    const senderId = String(body.senderId ?? '');
-    const targetId = String(body.targetId ?? '');
-    const type = String(body.type ?? '');
-
-    if (
-      !/^[a-f0-9]{32}$/.test(callId) ||
-      !/^[A-Za-z0-9_-]{16,80}$/.test(senderId) ||
-      (targetId !== '' && !/^[A-Za-z0-9_-]{16,80}$/.test(targetId)) ||
-      !ALLOWED_SIGNAL_TYPES.has(type)
-    ) {
-      return respond(res, 400, { error: 'Invalid call signal.' });
-    }
-
-    let payload;
-    try {
-      payload = parseSignalPayload(body.payload);
-    } catch (error) {
-      return respond(res, 400, {
-        error: error.message === 'oversized'
-          ? 'Invalid or oversized call data.'
-          : 'Invalid or oversized call data.'
-      });
-    }
-
-    const roomRows = await sql`
-      SELECT code
-      FROM rooms
-      WHERE code = ${code}
-      LIMIT 1
-    `;
-
-    if (roomRows.length === 0) {
-      return respond(res, 404, { error: 'That chat room was not found.' });
-    }
-
-    await sql`
-      INSERT INTO call_signals (
-        room_code,
-        call_id,
-        sender_id,
-        target_id,
-        signal_type,
-        payload
-      )
-      VALUES (
-        ${code},
-        ${callId},
-        ${senderId},
-        ${targetId},
-        ${type},
-        ${JSON.stringify(payload)}::jsonb
-      )
-    `;
-
-    return respond(res, 201, { ok: true });
-  }
-
-  if (action === 'send') {
-    const sender = Array.from(String(body.sender ?? '').trim())
-      .slice(0, 32)
-      .join('');
-    const text = String(body.text ?? '').trim();
-    const imageData = String(body.imageData ?? '');
-    const suppliedImageUrl = String(body.imageUrl ?? '');
-    const imageName = Array.from(String(body.imageName ?? '').trim())
-      .slice(0, 200)
-      .join('');
-
-    if (!sender) {
-      return respond(res, 400, {
-        error: 'Enter your name before sending a message.'
-      });
-    }
-
-    if (Buffer.byteLength(text, 'utf8') > 12_000) {
-      return respond(res, 400, {
-        error: 'Messages must be 12,000 characters or fewer.'
-      });
-    }
-
-    if (!text && !imageData && !suppliedImageUrl) {
-      return respond(res, 400, {
-        error: 'Write a message or attach an image.'
-      });
-    }
-
-    if (suppliedImageUrl && !isLezChatBlobUrl(suppliedImageUrl)) {
-      return respond(res, 400, {
-        error: 'The uploaded image URL is not a valid LezChat image.'
-      });
-    }
-
-    const roomRows = await sql`
-      SELECT code
-      FROM rooms
-      WHERE code = ${code}
-      LIMIT 1
-    `;
-
-    if (roomRows.length === 0) {
-      return respond(res, 404, {
-        error: 'That chat room was not found. Check the code and try again.'
-      });
-    }
-
-    let imageUrl = suppliedImageUrl || null;
-    if (imageData) {
-      let decodedImage;
-      try {
-        decodedImage = decodeImageData(imageData);
-      } catch {
-        return respond(res, 400, {
-          error: 'Use a PNG, JPEG, GIF, or WebP image up to 2 MB.'
-        });
-      }
-
-      try {
-        imageUrl = await uploadImage(decodedImage);
-      } catch (error) {
-        console.error('LezChat image upload error:', error);
-        return respond(res, 502, {
-          error: error.message === 'blob-not-configured'
-            ? 'Image storage is not configured yet.'
-            : 'Could not upload the image. Please try again.'
-        });
-      }
-    }
-
-    const rows = await sql`
-      INSERT INTO messages (
-        room_code,
-        sender,
-        message_text,
-        image_url,
-        image_name
-      )
-      VALUES (
-        ${code},
-        ${sender},
-        ${text},
-        ${imageUrl},
-        ${imageName}
-      )
-      RETURNING id
-    `;
-
-    return respond(res, 201, {
-      ok: true,
-      id: Number(rows[0].id)
-    });
-  }
-
-  return respond(res, 400, { error: 'Unknown API action.' });
-}
-
-async function handleGet(req, res) {
-  const action = String(queryValue(req.query?.action) ?? '');
-  if (!['messages', 'signals'].includes(action)) {
-    return respond(res, 400, { error: 'Unknown API action.' });
-  }
-
-  const code = String(queryValue(req.query?.code) ?? '').trim().toUpperCase();
-  if (!validRoomCode(code)) {
-    return respond(res, 400, {
-      error: 'Chat codes must contain six letters or numbers.'
-    });
-  }
-
-  const afterRaw = queryValue(req.query?.after) ?? '0';
-  if (!/^\d+$/.test(String(afterRaw))) {
-    return respond(res, 400, { error: 'Invalid message cursor.' });
-  }
-
-  const after = Number(afterRaw);
-  if (!Number.isSafeInteger(after) || after < 0) {
-    return respond(res, 400, { error: 'Invalid message cursor.' });
-  }
-
-  const sql = getSql();
-  const roomRows = await sql`
-    SELECT code
-    FROM rooms
-    WHERE code = ${code}
-    LIMIT 1
-  `;
-
-  if (roomRows.length === 0) {
-    return respond(res, 404, {
-      error: 'That chat room was not found. Check the code and try again.'
-    });
-  }
-
-  if (action === 'signals') {
-    const rows = await sql`
-      SELECT
-        id,
-        call_id,
-        sender_id,
-        target_id,
-        signal_type,
-        payload,
-        to_char(
-          created_at AT TIME ZONE 'UTC',
-          'YYYY-MM-DD HH24:MI:SS'
-        ) AS created_at
-      FROM call_signals
-      WHERE room_code = ${code}
-        AND id > ${after}
-      ORDER BY id ASC
-      LIMIT 200
-    `;
-
-    const signals = rows.map((row) => ({
-      id: Number(row.id),
-      callId: row.call_id,
-      senderId: row.sender_id,
-      targetId: row.target_id,
-      type: row.signal_type,
-      payload: row.payload ?? [],
-      time: row.created_at
-    }));
-
-    return respond(res, 200, { signals });
-  }
-
-  const rows = await sql`
-    SELECT
-      id,
-      sender,
-      message_text,
-      image_url,
-      image_name,
-      to_char(
-        created_at AT TIME ZONE 'UTC',
-        'YYYY-MM-DD HH24:MI:SS'
-      ) AS created_at
-    FROM messages
-    WHERE room_code = ${code}
-      AND id > ${after}
-    ORDER BY id ASC
-    LIMIT 100
-  `;
-
-  const messages = rows.map((row) => ({
-    id: Number(row.id),
-    sender: row.sender,
-    text: row.message_text,
-    image: row.image_url,
-    imageName: row.image_name,
-    time: row.created_at
-  }));
-
-  return respond(res, 200, { messages });
-}
-
-export default async function handler(req, res) {
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
 
   try {
-    if (req.method === 'POST') {
-      return await handlePost(req, res);
+    const sql = neon(databaseUrl);
+    const body = req.method === 'POST' ? (req.body || {}) : {};
+    const action = String(req.method === 'POST' ? body.action || '' : req.query.action || '');
+
+    if (req.method === 'POST' && action === 'create') {
+      for (let attempt = 0; attempt < 12; attempt++) {
+        let code = '';
+        for (let i = 0; i < 6; i++) code += alphabet[Math.floor(Math.random() * alphabet.length)];
+        const rows = await sql`INSERT INTO rooms (code) VALUES (${code}) ON CONFLICT (code) DO NOTHING RETURNING code`;
+        if (rows.length) return send(res, 201, {
+          code
+        });
+      }
+      return send(res, 503, {
+        error: 'Could not create a unique room code. Please try again.'
+      });
     }
 
-    if (req.method === 'GET') {
-      return await handleGet(req, res);
+    const code = String(req.method === 'POST' ? body.code || '' : req.query.code || '').trim().toUpperCase();
+    if (!roomCodeIsValid(code)) return send(res, 400, {
+      error: 'Chat codes must contain six letters or numbers.'
+    });
+
+    if (req.method === 'POST' && action === 'join') {
+      const rooms = await sql`SELECT code FROM rooms WHERE code = ${code} LIMIT 1`;
+      if (!rooms.length) return send(res, 404, {
+        error: 'That chat room was not found. Check the code and try again.'
+      });
+      return send(res, 200, {
+        ok: true
+      });
     }
 
-    res.setHeader('Allow', 'GET, POST');
-    return respond(res, 405, {
-      error: 'This request method is not supported.'
+    if (req.method === 'POST' && action === 'presence') {
+      const peerId = String(body.peerId || '');
+      const name = cleanName(body.name);
+      if (!peerIdIsValid(peerId) || !name) return send(res, 400, {
+        error: 'Invalid room presence.'
+      });
+      const rooms = await sql`SELECT code FROM rooms WHERE code = ${code} LIMIT 1`;
+      if (!rooms.length) return send(res, 404, {
+        error: 'That chat room was not found.'
+      });
+      const existing = await sql`SELECT id, last_seen < NOW() - INTERVAL '90 seconds' AS announce FROM room_presence WHERE room_code = ${code} AND peer_id = ${peerId} LIMIT 1`;
+      if (existing.length) {
+        const rows = await sql`UPDATE room_presence SET display_name = ${name}, last_seen = NOW() WHERE id = ${existing[0].id} RETURNING id`;
+        return send(res, 200, {
+          ok: true,
+          joined: Boolean(existing[0].announce),
+          id: Number(rows[0].id)
+        });
+      }
+      const inserted = await sql`INSERT INTO room_presence (room_code, peer_id, display_name) VALUES (${code}, ${peerId}, ${name}) RETURNING id`;
+      return send(res, 201, {
+        ok: true,
+        joined: true,
+        id: Number(inserted[0].id)
+      });
+    }
+
+    if (req.method === 'POST' && action === 'signal') {
+      const callId = String(body.callId || '');
+      const senderId = String(body.senderId || '');
+      const targetId = String(body.targetId || '');
+      const type = String(body.type || '');
+      let payload = body.payload ?? {};
+      if (typeof payload === 'string') {
+        try {
+          payload = JSON.parse(payload);
+        } catch {
+          return send(res, 400, {
+            error: 'Invalid call signal data.'
+          });
+        }
+      }
+      const allowedTypes = ['offer', 'answer', 'ice', 'hangup', 'reject', 'busy'];
+      if (!callIdIsValid(callId) || !peerIdIsValid(senderId) || (targetId && !peerIdIsValid(targetId)) || !allowedTypes.includes(type)) return send(res, 400, {
+        error: 'Invalid call signal.'
+      });
+      if (JSON.stringify(payload).length > 500000) return send(res, 400, {
+        error: 'Call data is too large.'
+      });
+      const rooms = await sql`SELECT code FROM rooms WHERE code = ${code} LIMIT 1`;
+      if (!rooms.length) return send(res, 404, {
+        error: 'That chat room was not found.'
+      });
+      await sql`INSERT INTO call_signals (room_code, call_id, sender_id, target_id, signal_type, payload) VALUES (${code}, ${callId}, ${senderId}, ${targetId}, ${type}, ${JSON.stringify(payload)}::jsonb)`;
+      return send(res, 201, {
+        ok: true
+      });
+    }
+
+    if (req.method === 'POST' && action === 'send') {
+      const sender = cleanName(body.sender);
+      const text = String(body.text || '').trim();
+      const imageData = String(body.imageData || '');
+      const imageName = String(body.imageName || '').trim().slice(0, 200);
+      const audioData = String(body.audioData || '');
+      const audioName = String(body.audioName || '').trim().slice(0, 200);
+      const audioType = String(body.audioType || '').toLowerCase();
+      const imagePattern = /^data:image\/(?:png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)$/;
+      const audioPattern = /^data:audio\/(?:mpeg|wav|x-wav|ogg|mp4|aac|webm|flac);base64,([A-Za-z0-9+/=]+)$/;
+      if (!sender) return send(res, 400, {
+        error: 'Enter your name before sending a message.'
+      });
+      if (text.length > 12000) return send(res, 400, {
+        error: 'Messages must be 12,000 characters or fewer.'
+      });
+      if (imageData && audioData) return send(res, 400, {
+        error: 'Attach one file at a time.'
+      });
+      if (!text && !imageData && !audioData) return send(res, 400, {
+        error: 'Write a message or attach a file.'
+      });
+      if (!validDataUrl(imageData, imagePattern, 2 * 1024 * 1024)) return send(res, 400, {
+        error: 'Images must be PNG, JPEG, GIF, or WebP and 2 MB or smaller.'
+      });
+      if (!validDataUrl(audioData, audioPattern, 2 * 1024 * 1024)) return send(res, 400, {
+        error: 'Audio must be a supported audio file and 2 MB or smaller.'
+      });
+      if (audioData && !/^audio\/(mpeg|wav|x-wav|ogg|mp4|aac|webm|flac)$/.test(audioType)) return send(res, 400, {
+        error: 'That audio format is not supported.'
+      });
+      const rooms = await sql`SELECT code FROM rooms WHERE code = ${code} LIMIT 1`;
+      if (!rooms.length) return send(res, 404, {
+        error: 'That chat room was not found. Check the code and try again.'
+      });
+      const inserted = await sql`INSERT INTO messages (room_code, sender, message_text, image_data, image_name, audio_data, audio_name, audio_type) VALUES (${code}, ${sender}, ${text}, ${imageData || null}, ${imageName}, ${audioData || null}, ${audioName}, ${audioType}) RETURNING id`;
+      return send(res, 201, {
+        ok: true,
+        id: Number(inserted[0].id)
+      });
+    }
+
+    if (req.method !== 'GET' || !['messages', 'signals', 'presence', 'ice-config'].includes(action)) return send(res, 400, {
+      error: 'Unknown API action.'
+    });
+    const after = Number(req.query.after || 0);
+    if (!Number.isSafeInteger(after) || after < 0) return send(res, 400, {
+      error: 'Invalid message cursor.'
+    });
+    const rooms = await sql`SELECT code FROM rooms WHERE code = ${code} LIMIT 1`;
+    if (!rooms.length) return send(res, 404, {
+      error: 'That chat room was not found. Check the code and try again.'
+    });
+
+    if (action === 'ice-config') {
+      let iceServers = [];
+      if (process.env.TURN_SERVERS) {
+        try {
+          const configured = JSON.parse(process.env.TURN_SERVERS);
+          if (Array.isArray(configured)) iceServers = configured;
+        } catch {
+          return send(res, 503, { error: 'TURN_SERVERS must be a valid JSON array.' });
+        }
+      } else if (process.env.TURN_URLS && process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL) {
+        iceServers = [{
+          urls: process.env.TURN_URLS.split(',').map((url) => url.trim()).filter(Boolean),
+          username: process.env.TURN_USERNAME,
+          credential: process.env.TURN_CREDENTIAL
+        }];
+      }
+      return send(res, 200, { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, ...iceServers] });
+    }
+
+    if (action === 'presence') {
+      const people = await sql`SELECT id, peer_id, display_name FROM room_presence WHERE room_code = ${code} AND id > ${after} AND last_seen >= NOW() - INTERVAL '90 seconds' ORDER BY id ASC LIMIT 100`;
+      return send(res, 200, {
+        people: people.map((person) => ({
+          id: Number(person.id),
+          peerId: person.peer_id,
+          name: person.display_name
+        }))
+      });
+    }
+    if (action === 'signals') {
+      const signals = await sql`SELECT id, call_id, sender_id, target_id, signal_type, payload, created_at FROM call_signals WHERE room_code = ${code} AND id > ${after} AND created_at > NOW() - INTERVAL '10 minutes' ORDER BY id ASC LIMIT 500`;
+      return send(res, 200, {
+        signals: signals.map((signal) => ({
+          id: Number(signal.id),
+          callId: signal.call_id,
+          senderId: signal.sender_id,
+          targetId: signal.target_id,
+          type: signal.signal_type,
+          payload: signal.payload,
+          time: signal.created_at
+        }))
+      });
+    }
+    const rows = await sql`SELECT id, sender, message_text, image_data, image_name, audio_data, audio_name, audio_type, created_at FROM messages WHERE room_code = ${code} AND id > ${after} ORDER BY id ASC LIMIT 100`;
+    return send(res, 200, {
+      messages: rows.map((message) => ({
+        id: Number(message.id),
+        sender: message.sender,
+        text: message.message_text,
+        image: message.image_data,
+        imageName: message.image_name,
+        audio: message.audio_data,
+        audioName: message.audio_name,
+        audioType: message.audio_type,
+        time: message.created_at
+      }))
     });
   } catch (error) {
     console.error('LezChat API error:', error);
-    return respond(res, 503, {
-      error: 'The chat service is temporarily unavailable. Please try again.'
+    return send(res, 500, {
+      error: 'The chat service encountered a problem. Check your Neon setup and try again.'
     });
   }
-}
+};
