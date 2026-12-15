@@ -36,6 +36,24 @@
       cursor: pointer;
     }
 
+    .call-panel {
+      box-shadow: 0 28px 90px rgb(8 15 30 / 38%);
+    }
+
+    .call-stage {
+      background: radial-gradient(ellipse at 50% 10%, #25344d 0%, #111827 48%, #080d16 100%);
+    }
+
+    .call-control {
+      min-height: 42px;
+      border-radius: 999px;
+      transition: background-color 160ms ease, transform 160ms ease;
+    }
+
+    .call-control:hover {
+      transform: translateY(-1px);
+    }
+
     @media (max-width: 640px) {
       .chat-frame {
         width: 100%;
@@ -50,6 +68,7 @@
     }
 
   </style>
+  <link rel="stylesheet" href="/styles.css">
 </head>
 
 <body>
@@ -99,33 +118,39 @@
         </form>
       </div>
     </section>
-    <section id="call-dialog" class="fixed inset-0 z-50 hidden items-center justify-center overflow-y-auto bg-slate-950/80 p-3 sm:p-8" role="dialog" aria-modal="true" aria-labelledby="call-title">
-      <div class="w-full max-w-4xl overflow-hidden rounded-[var(--radius)] border border-white/15 bg-slate-950 text-white shadow-2xl">
-        <header class="flex items-center justify-between border-b border-white/10 px-5 py-4">
-          <div><h2 id="call-title" class="font-semibold">LezChat video call</h2><p id="call-status" class="mt-1 text-xs text-slate-300" role="status">Ready</p></div>
-          <div class="flex items-center gap-3"><span id="call-indicator" class="rounded-full bg-white/10 px-3 py-1 text-xs">Ready</span><button id="close-call-dialog" class="rounded-full px-3 py-1 text-lg text-slate-300 hover:bg-white/10" aria-label="Close call window">×</button></div>
+    <section id="call-dialog" class="fixed inset-0 z-50 hidden items-center justify-center overflow-y-auto bg-slate-950/75 p-3 backdrop-blur-sm sm:p-8" role="dialog" aria-modal="true" aria-labelledby="call-title">
+      <div class="call-panel w-full max-w-5xl overflow-hidden rounded-3xl border border-white/10 bg-slate-950 text-white">
+        <header class="flex items-center justify-between gap-4 border-b border-white/10 bg-slate-900/80 px-5 py-4 sm:px-7">
+          <div><h2 id="call-title" class="font-semibold tracking-tight">LezChat video call</h2><p id="call-status" class="mt-1 text-xs text-slate-300" role="status">Ready</p></div>
+          <div class="flex items-center gap-3"><span id="call-indicator" class="rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium">Ready</span><button id="close-call-dialog" class="rounded-full px-3 py-1 text-xl text-slate-300 hover:bg-white/10" aria-label="Close call window">×</button></div>
         </header>
-        <div class="relative grid min-h-[280px] gap-2 bg-black p-2 sm:min-h-[460px] sm:grid-cols-[1fr_220px]">
-          <video id="remote-video" class="h-full min-h-[260px] w-full rounded-xl bg-slate-900 object-cover" autoplay playsinline></video>
-          <video id="local-video" class="absolute bottom-4 right-4 h-28 w-40 rounded-xl border border-white/20 bg-slate-800 object-cover sm:static sm:h-full sm:min-h-[260px] sm:w-full" autoplay playsinline muted></video>
-          <div id="incoming-call" class="absolute inset-0 z-10 hidden items-center justify-center bg-slate-950/90 p-6 text-center">
-            <div><div class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[var(--color-primary)] text-2xl">☎</div><p id="caller-name" class="text-lg font-semibold">Incoming video call</p><p class="mt-2 text-sm text-slate-300">Answer to share your camera and microphone.</p><div class="mt-6 flex justify-center gap-3"><button id="answer-call" class="rounded-xl bg-emerald-500 px-5 py-3 font-semibold text-white hover:bg-emerald-400">Answer</button><button id="decline-call" class="rounded-xl bg-rose-600 px-5 py-3 font-semibold text-white hover:bg-rose-500">Decline</button></div></div>
+        <div class="call-stage relative grid min-h-[280px] gap-3 p-3 sm:min-h-[500px] sm:grid-cols-[1fr_230px] sm:p-5">
+          <div class="relative flex min-h-[260px] items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-black/25">
+            <video id="remote-video" class="h-full min-h-[260px] w-full rounded-2xl object-cover" autoplay playsinline></video>
+            <span class="pointer-events-none absolute bottom-4 left-4 rounded-full bg-black/45 px-3 py-1.5 text-xs text-white/90">Your guest</span>
+          </div>
+          <div class="relative min-h-[140px] overflow-hidden rounded-2xl border border-white/15 bg-slate-800 sm:min-h-[260px]">
+            <video id="local-video" class="absolute inset-0 h-full w-full object-cover" autoplay playsinline muted></video>
+            <span class="absolute bottom-3 left-3 rounded-full bg-black/45 px-3 py-1.5 text-xs text-white/90">You</span>
+          </div>
+          <div id="incoming-call" class="absolute inset-0 z-10 hidden items-center justify-center bg-slate-950/90 p-6 text-center backdrop-blur-sm">
+            <div><div class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[var(--color-primary)] text-2xl shadow-lg shadow-blue-500/20">☎</div><p id="caller-name" class="text-xl font-semibold tracking-tight">Incoming video call</p><p class="mt-2 text-sm text-slate-300">Answer to join the conversation.</p><div class="mt-6 flex justify-center gap-3"><button id="answer-call" class="call-control bg-emerald-500 px-6 py-3 font-semibold text-white hover:bg-emerald-400">Answer call</button><button id="decline-call" class="call-control bg-rose-600 px-6 py-3 font-semibold text-white hover:bg-rose-500">Decline</button></div></div>
           </div>
         </div>
         <div id="device-settings" class="hidden space-y-3 border-t border-white/10 bg-slate-900 px-5 py-4 sm:grid sm:grid-cols-2 sm:gap-4 sm:space-y-0">
-          <label class="text-xs text-slate-300">Microphone<select id="mic-select" class="mt-1 block w-full rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm text-white"></select></label>
-          <label class="text-xs text-slate-300">Camera<select id="camera-select" class="mt-1 block w-full rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm text-white"></select></label>
+          <label class="text-xs text-slate-300">Microphone<select id="mic-select" class="mt-1 block w-full rounded-xl border border-white/15 bg-slate-800 px-3 py-2.5 text-sm text-white"></select></label>
+          <label class="text-xs text-slate-300">Camera<select id="camera-select" class="mt-1 block w-full rounded-xl border border-white/15 bg-slate-800 px-3 py-2.5 text-sm text-white"></select></label>
         </div>
-        <footer id="call-actions" class="flex flex-wrap items-center justify-center gap-2 border-t border-white/10 bg-slate-950 px-4 py-4">
-          <button id="mute-call" class="rounded-xl border border-white/15 px-4 py-2.5 text-sm font-semibold hover:bg-white/10">Mute mic</button>
-          <button id="camera-call" class="rounded-xl border border-white/15 px-4 py-2.5 text-sm font-semibold hover:bg-white/10">Turn camera off</button>
-          <button id="share-screen" class="rounded-xl border border-white/15 px-4 py-2.5 text-sm font-semibold hover:bg-white/10">Share screen</button>
-          <button id="pip-call" class="rounded-xl border border-white/15 px-4 py-2.5 text-sm font-semibold hover:bg-white/10">Picture-in-picture</button>
-          <button id="call-settings" class="rounded-xl border border-white/15 px-4 py-2.5 text-sm font-semibold hover:bg-white/10">Settings</button>
-          <button id="end-call" class="rounded-xl bg-rose-600 px-5 py-2.5 text-sm font-semibold hover:bg-rose-500">End call</button>
+        <footer id="call-actions" class="flex flex-wrap items-center justify-center gap-2 border-t border-white/10 bg-slate-950 px-4 py-4 sm:gap-3">
+          <button id="mute-call" class="call-control border border-white/15 px-4 text-sm font-semibold hover:bg-white/10">Mute mic</button>
+          <button id="camera-call" class="call-control border border-white/15 px-4 text-sm font-semibold hover:bg-white/10">Turn camera off</button>
+          <button id="share-screen" class="call-control border border-white/15 px-4 text-sm font-semibold hover:bg-white/10">Share screen</button>
+          <button id="pip-call" class="call-control border border-white/15 px-4 text-sm font-semibold hover:bg-white/10">Picture-in-picture</button>
+          <button id="call-settings" class="call-control border border-white/15 px-4 text-sm font-semibold hover:bg-white/10">Settings</button>
+          <button id="end-call" class="call-control bg-rose-600 px-5 text-sm font-semibold hover:bg-rose-500">End call</button>
         </footer>
-        <form id="call-message-form" class="flex gap-2 border-t border-white/10 bg-slate-900 p-3"><input id="call-message-input" maxlength="12000" class="min-w-0 flex-1 rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm text-white placeholder:text-slate-400" placeholder="Send a chat message during the call…" aria-label="Message during call"><button class="rounded-lg bg-[var(--color-primary)] px-4 py-2 text-sm font-semibold text-white">Send</button></form>
-        <p class="px-5 pb-4 text-center text-[11px] leading-5 text-slate-400">Calls use peer-to-peer WebRTC. HTTPS and the signaling database are required. Browsers may suspend calls or notifications in the background; keep LezChat open for best reliability.</p>
+        <form id="call-message-form" class="flex gap-2 border-t border-white/10 bg-slate-900 p-3 sm:px-5"><input id="call-message-input" maxlength="12000" class="min-w-0 flex-1 rounded-xl border border-white/15 bg-slate-800 px-4 py-2.5 text-sm text-white placeholder:text-slate-400" placeholder="Send a chat message during the call…" aria-label="Message during call"><button class="rounded-xl bg-[var(--color-primary)] px-5 py-2.5 text-sm font-semibold text-white hover:brightness-110">Send</button></form>
+        <p class="px-5 pb-4 text-center text-[11px] leading-5 text-slate-400">Media uses encrypted WebRTC transport. Calls need HTTPS and a working signaling database. Add a TURN relay for restrictive networks; browsers may pause calls in the background.</p>
       </div>
     </section>
   </main>
