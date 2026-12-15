@@ -24,6 +24,89 @@
       letter-spacing: -0.065em;
     }
 
+    .neon-stage::before,
+    .neon-stage::after {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      width: 30rem;
+      height: 30rem;
+      border-radius: 9999px;
+      filter: blur(85px);
+      opacity: .34;
+      pointer-events: none;
+    }
+
+    .neon-stage::before {
+      top: 5%;
+      left: 4%;
+      background: conic-gradient(from 70deg, #ff4fd8, #ff9d42, #ffe45e, #52f3a5, #40c7ff, #9b67ff, #ff4fd8);
+      animation: neon-drift 18s ease-in-out infinite alternate;
+    }
+
+    .neon-stage::after {
+      right: 4%;
+      bottom: 2%;
+      background: conic-gradient(from 190deg, #40c7ff, #9b67ff, #ff4fd8, #ff9d42, #40c7ff);
+      animation: neon-drift 22s ease-in-out infinite alternate-reverse;
+    }
+
+    .neon-heading {
+      background: linear-gradient(100deg, #ff4fc8 0%, #ff9a45 24%, #d1bb38 42%, #35c995 61%, #378ef5 79%, #a35df5 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      filter: drop-shadow(0 0 22px rgb(128 89 255 / 24%));
+    }
+
+    .neon-card {
+      position: relative;
+      isolation: isolate;
+      box-shadow: 0 24px 80px color-mix(in srgb, var(--color-text) 9%, transparent), 0 0 42px rgb(144 90 255 / 12%);
+    }
+
+    .neon-card::before {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      inset: -1px;
+      padding: 1px;
+      border-radius: inherit;
+      background: linear-gradient(135deg, #ff4fc8, #ff9a45, #e4db59, #35c995, #378ef5, #a35df5);
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      pointer-events: none;
+      opacity: .85;
+    }
+
+    .neon-button {
+      background-image: linear-gradient(105deg, #f044b7, #f68a48 34%, #8064ef 68%, #398cf5);
+      box-shadow: 0 8px 24px rgb(137 73 223 / 27%);
+      transition: transform .2s ease, box-shadow .2s ease, filter .2s ease;
+    }
+
+    .neon-button:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 32px rgb(137 73 223 / 38%);
+      filter: saturate(1.15);
+    }
+
+    .neon-orb {
+      background: conic-gradient(#ff4fc8, #ff9a45, #f2df53, #35c995, #378ef5, #a35df5, #ff4fc8);
+      box-shadow: 0 0 24px rgb(155 91 255 / 38%);
+    }
+
+    @keyframes neon-drift {
+      from { transform: translate3d(-12px, -8px, 0) rotate(-8deg) scale(.92); }
+      to { transform: translate3d(16px, 12px, 0) rotate(12deg) scale(1.08); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .neon-stage::before, .neon-stage::after { animation: none; }
+      .neon-button { transition: none; }
+    }
+
     .entry-card {
       box-shadow: 0 24px 80px color-mix(in srgb, var(--color-text) 8%, transparent);
     }
@@ -53,10 +136,11 @@
     }
 
   </style>
+  <link rel="stylesheet" href="/styles.css">
 </head>
 
 <body>
-  <main class="home-shell relative flex flex-col overflow-hidden px-6 py-7">
+  <main class="home-shell neon-stage relative flex flex-col overflow-hidden px-6 py-7">
     <div aria-hidden="true" class="pointer-events-none absolute -right-24 -top-32 h-96 w-96 rounded-[var(--radius-pill)] bg-[var(--color-soft)] opacity-70 blur-3xl"></div>
     <div aria-hidden="true" class="pointer-events-none absolute -bottom-36 -left-24 h-96 w-96 rounded-[var(--radius-pill)] bg-[var(--color-soft)] opacity-60 blur-3xl"></div>
 
@@ -73,10 +157,10 @@
     <section class="relative mx-auto grid w-full max-w-6xl flex-1 items-center gap-14 py-16 lg:grid-cols-[1fr_460px] lg:gap-20">
       <div class="max-w-xl">
         <div class="mb-6 inline-flex items-center gap-2 rounded-[var(--radius-pill)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-2 text-sm text-[var(--color-muted)]">
-          <span class="h-2 w-2 rounded-[var(--radius-pill)] bg-[var(--color-success)]"></span>
+          <span class="neon-orb h-2.5 w-2.5 rounded-[var(--radius-pill)]"></span>
           Just you and your people
         </div>
-        <h1 class="hero-title text-5xl font-bold leading-[1.04] sm:text-6xl lg:text-7xl">Good chats.<br><span class="text-[var(--color-primary)]">No big setup.</span></h1>
+        <h1 class="hero-title text-5xl font-bold leading-[1.04] sm:text-6xl lg:text-7xl">Good chats.<br><span class="neon-heading">No big setup.</span></h1>
         <p class="mt-6 max-w-lg text-lg leading-8 text-[var(--color-muted)]">Make a little room for the conversations you want to keep close. Pick a code, choose a name, and say hello.</p>
         <div class="mt-9 flex flex-wrap gap-x-6 gap-y-3 text-sm text-[var(--color-muted)]">
           <span class="flex items-center gap-2"><span class="text-[var(--color-primary)]">✦</span> Simple room codes</span>
@@ -85,7 +169,7 @@
         </div>
       </div>
 
-      <div class="entry-card rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface)] p-9">
+      <div class="entry-card neon-card rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface)] p-9">
         <div class="mb-7">
           <p class="mb-2 text-sm font-semibold text-[var(--color-primary)]">YOUR CONVERSATION STARTS HERE</p>
           <h2 class="text-2xl font-bold tracking-tight">Join a chat</h2>
@@ -96,11 +180,11 @@
           <label for="room-code" class="block text-sm font-semibold">Chat code</label>
           <input id="room-code" name="code" class="focus-ring code-input w-full rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-bg)] px-4 py-4 text-center text-xl font-bold text-[var(--color-text)] placeholder:font-medium placeholder:tracking-normal placeholder:text-[var(--color-muted)]" type="text" maxlength="6" minlength="6" pattern="[A-Za-z0-9]{6}" placeholder="e.g. 4K8M2Q" autocomplete="off" autocapitalize="characters" required aria-describedby="form-error">
           <p id="form-error" class="hidden text-sm text-[var(--color-danger)]" role="alert">Enter all 6 letters or numbers in your chat code.</p>
-          <button type="submit" class="focus-ring w-full rounded-[var(--radius)] bg-[var(--color-primary)] px-5 py-4 font-semibold text-[var(--color-primary-contrast)] transition hover:brightness-110">Continue with code <span aria-hidden="true">→</span></button>
+          <button type="submit" class="focus-ring neon-button w-full rounded-[var(--radius)] px-5 py-4 font-semibold text-white">Continue with code <span aria-hidden="true">→</span></button>
         </form>
 
         <div class="my-5 flex items-center gap-3 text-xs font-medium text-[var(--color-muted)]"><span class="h-px flex-1 bg-[var(--color-border)]"></span> OR START A NEW ONE <span class="h-px flex-1 bg-[var(--color-border)]"></span></div>
-        <button id="create-room" type="button" class="focus-ring w-full rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-4 font-semibold text-[var(--color-text)] transition hover:bg-[var(--color-bg)]">Create a new chat <span aria-hidden="true">↗</span></button>
+        <button id="create-room" type="button" class="focus-ring w-full rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-4 font-semibold text-[var(--color-text)] transition hover:border-[var(--color-primary)] hover:bg-[var(--color-bg)]">Create a new chat <span aria-hidden="true">↗</span></button>
         <p id="create-error" class="mt-3 hidden text-center text-sm text-[var(--color-danger)]" role="alert"></p>
         <p class="mt-5 text-center text-xs leading-5 text-[var(--color-muted)]">Your name is saved in a cookie on this device so you can get back to chatting.</p>
       </div>

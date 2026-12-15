@@ -16,20 +16,18 @@
   let activeCall = '';
   let remotePeer = '';
   let pendingOffer = null;
-  let signalCursor = Number(sessionStorage.getItem('lezchat_signal_cursor') || 0);
+  let signalCursor = 0;
   let signalBusy = false;
   let muted = false;
   let cameraOff = false;
   let screenStream = null;
   let screenTrack = null;
-  let incomingNotified = '';
-  let seenPeers = new Set();
-  const iceQueue = [];
-  const quips = (name) => [
-    `${name} popped in!`,
-    `A wild ${name} appeared!`,
-    `It's-a-me! ${name}!`
-  ][Math.floor(Math.random() * 3)];
+  let iceServers = [{
+    urls: 'stun:stun.l.google.com:19302'
+  }];
+  let localIceReady = false;
+  const localIceBuffer = [];
+  const remoteIceQueue = [];
 
   function setStatus(text) {
     status.textContent = text;
@@ -73,8 +71,20 @@
       senderId: peerId,
       targetId: target,
       type,
-      payload: JSON.stringify(payload)
+      payload
     });
+  }
+
+  async function loadIceServers() {
+    try {
+      const response = await fetch(`/api?action=ice-config&code=${encodeURIComponent(code)}`, {
+        cache: 'no-store'
+      });
+      const data = await response.json();
+      if (response.ok && Array.isArray(data.iceServers) && data.iceServers.length) {
+        iceServers = data.iceServers;
+      }
+    } catch {}
   }
 
   async function fillDevices() {
@@ -96,28 +106,30 @@
 
   async function getMedia(device = {}) {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('Video calls need HTTPS and browser camera/microphone support.');
-    return navigator.mediaDevices.getUserMedia({
-      audio: device.audio ? {
-        deviceId: {
-          exact: device.audio
-        }
-      } : true,
-      video: device.video ? {
-        deviceId: {
-          exact: device.video
-        }
-      } : {
-        width: {
-          ideal: 1280
-        },
-        height: {
-          ideal: 720
-        },
-        frameRate: {
-          ideal: 30,
-          max: 30
-        }
+    const audio = device.audio === false ? false : device.audio ? {
+      deviceId: {
+        exact: device.audio
       }
+    } : true;
+    const video = device.video === false ? false : device.video ? {
+      deviceId: {
+        exact: device.video
+      }
+    } : {
+      width: {
+        ideal: 1280
+      },
+      height: {
+        ideal: 720
+      },
+      frameRate: {
+        ideal: 30,
+        max: 30
+      }
+    };
+    return navigator.mediaDevices.getUserMedia({
+      audio,
+      video
     });
   }
 
@@ -130,31 +142,68 @@
     }
     pc = null;
     remoteVideo.srcObject = null;
-    iceQueue.length = 0;
+    localIceReady = false;
+    localIceBuffer.length = 0;
+  }
+
+  async function flushRemoteIce(callId) {
+    const queued = remoteIceQueue.splice(0);
+    for (const item of queued) {
+      if (item.callId !== callId) {
+        remoteIceQueue.push(item);
+        continue;
+      }
+      try {
+        await pc.addIceCandidate(item.candidate);
+      } catch (error) {
+        console.warn('Could not add queued ICE candidate', error);
+      }
+    }
+  }
+
+  async function publishLocalIce() {
+    localIceReady = true;
+    for (const candidate of localIceBuffer.splice(0)) {
+      sendSignal('ice', {
+        candidate
+      }, remotePeer, activeCall).catch(() => {});
+    }
   }
 
   async function preparePeer(remoteId) {
     closePeer();
     remotePeer = remoteId;
     pc = new RTCPeerConnection({
-      iceServers: [{
-        urls: 'stun:stun.l.google.com:19302'
-      }]
+      iceServers
     });
     localStream.getTracks().forEach((track) => pc.addTrack(track, localStream));
     pc.onicecandidate = (event) => {
-      if (event.candidate && activeCall && remotePeer) sendSignal('ice', {
-        candidate: event.candidate.toJSON()
-      }, remotePeer).catch(() => {});
+      if (!event.candidate || !activeCall) return;
+      const candidate = event.candidate.toJSON();
+      if (!localIceReady) localIceBuffer.push(candidate);
+      else sendSignal('ice', {
+        candidate
+      }, remotePeer, activeCall).catch(() => {});
     };
     pc.ontrack = (event) => {
-      remoteVideo.srcObject = event.streams[0];
+      if (event.streams[0]) remoteVideo.srcObject = event.streams[0];
       remoteVideo.play().catch(() => {});
       setStatus('Connected · audio and video are live');
       $('#call-indicator').textContent = 'In call';
     };
     pc.onconnectionstatechange = () => {
-      if (pc && ['failed', 'disconnected'].includes(pc.connectionState)) setStatus('Connection interrupted · trying to reconnect…');
+      if (!pc) return;
+      if (pc.connectionState === 'connected') {
+        setStatus('Connected · audio and video are live');
+        $('#call-indicator').textContent = 'In call';
+      } else if (pc.connectionState === 'connecting') {
+        setStatus('Connecting directly to the other person…');
+      } else if (pc.connectionState === 'failed') {
+        setStatus('Could not connect. Configure a TURN relay in Vercel to support restrictive networks.');
+        $('#call-indicator').textContent = 'Connection failed';
+      } else if (pc.connectionState === 'disconnected') {
+        setStatus('Connection interrupted · attempting to reconnect…');
+      }
     };
   }
 
@@ -173,6 +222,7 @@
     activeCall = '';
     remotePeer = '';
     pendingOffer = null;
+    remoteIceQueue.length = 0;
     muted = false;
     cameraOff = false;
     $('#mute-call').textContent = 'Mute mic';
@@ -188,6 +238,8 @@
     try {
       activeCall = makeId();
       showDialog();
+      setStatus('Connecting to the call service…');
+      await loadIceServers();
       setStatus('Requesting camera and microphone access…');
       localStream = await getMedia();
       localVideo.srcObject = localStream;
@@ -198,6 +250,7 @@
         sdp: pc.localDescription,
         name: window.lezChatName || 'A room guest'
       }, '', activeCall);
+      await publishLocalIce();
       setStatus('Calling this room · your guest will see an invitation.');
       actions.classList.remove('hidden');
       window.setTimeout(() => {
@@ -222,16 +275,18 @@
       remotePeer = offer.senderId;
       incoming.classList.add('hidden');
       setStatus('Requesting camera and microphone access…');
+      await loadIceServers();
       localStream = await getMedia();
       localVideo.srcObject = localStream;
       await fillDevices();
       await preparePeer(remotePeer);
       await pc.setRemoteDescription(offer.payload.sdp);
-      for (const candidate of iceQueue.splice(0)) await pc.addIceCandidate(candidate).catch(() => {});
+      await flushRemoteIce(activeCall);
       await pc.setLocalDescription(await pc.createAnswer());
       await sendSignal('answer', {
         sdp: pc.localDescription
       }, remotePeer);
+      await publishLocalIce();
       setStatus('Joining the call…');
       pendingOffer = null;
     } catch (error) {
@@ -252,10 +307,9 @@
       if (!response.ok) throw new Error(data.error || 'Call signaling unavailable.');
       for (const signal of data.signals || []) {
         signalCursor = Math.max(signalCursor, Number(signal.id));
-        sessionStorage.setItem('lezchat_signal_cursor', String(signalCursor));
         if (signal.senderId === peerId || (signal.targetId && signal.targetId !== peerId)) continue;
         if (signal.type === 'offer') {
-          const time = Date.parse(signal.time.replace(' ', 'T') + 'Z');
+          const time = Date.parse(String(signal.time).replace(' ', 'T') + (String(signal.time).includes('Z') ? '' : 'Z'));
           if (Number.isFinite(time) && Date.now() - time > 90000) continue;
           if (activeCall || pendingOffer) {
             sendSignal('busy', {}, signal.senderId, signal.callId).catch(() => {});
@@ -270,11 +324,21 @@
           incoming.classList.remove('hidden');
           showDialog();
           setStatus('Incoming video call · answer to join');
-          if (incomingNotified !== signal.callId && 'Notification' in window && Notification.permission === 'granted') {
-            new Notification('Incoming LezChat call', {
-              body: `${signal.payload.name || 'Someone'} is calling your room.`
+          continue;
+        }
+        if (signal.type === 'ice' && signal.payload.candidate) {
+          if (signal.callId === activeCall && pc?.remoteDescription) {
+            try {
+              await pc.addIceCandidate(signal.payload.candidate);
+            } catch (error) {
+              console.warn('Could not add ICE candidate', error);
+            }
+          } else if (signal.callId === activeCall || signal.callId === pendingOffer?.callId || !activeCall) {
+            remoteIceQueue.push({
+              callId: signal.callId,
+              candidate: signal.payload.candidate
             });
-            incomingNotified = signal.callId;
+            if (remoteIceQueue.length > 256) remoteIceQueue.shift();
           }
           continue;
         }
@@ -282,18 +346,16 @@
         if (signal.type === 'answer' && pc && !remotePeer) {
           remotePeer = signal.senderId;
           await pc.setRemoteDescription(signal.payload.sdp);
-          for (const candidate of iceQueue.splice(0)) await pc.addIceCandidate(candidate).catch(() => {});
+          await flushRemoteIce(activeCall);
+          await publishLocalIce();
           setStatus('Connecting audio and video…');
-        } else if (signal.type === 'ice' && signal.payload.candidate) {
-          if (pc?.remoteDescription) await pc.addIceCandidate(signal.payload.candidate).catch(() => {});
-          else iceQueue.push(signal.payload.candidate);
         } else if (['reject', 'busy', 'hangup'].includes(signal.type)) {
           setStatus(signal.type === 'busy' ? 'The other person is on another call.' : signal.type === 'reject' ? 'The call was declined.' : 'The other person ended the call.');
           window.setTimeout(resetCall, 1800);
         }
       }
     } catch (error) {
-      if (!dialog.classList.contains('hidden')) setStatus('Call signaling unavailable. Check the database and API setup.');
+      if (!dialog.classList.contains('hidden')) setStatus('Call signaling unavailable. Check the database setup and try again.');
     } finally {
       signalBusy = false;
     }
@@ -304,10 +366,10 @@
       if (!localStream) return;
       const next = await getMedia(kind === 'audio' ? {
         audio: deviceId,
-        video: undefined
+        video: false
       } : {
-        video: deviceId,
-        audio: undefined
+        audio: false,
+        video: deviceId
       });
       const track = kind === 'audio' ? next.getAudioTracks()[0] : next.getVideoTracks()[0];
       const old = kind === 'audio' ? localStream.getAudioTracks()[0] : localStream.getVideoTracks()[0];
@@ -321,7 +383,6 @@
       if (kind === 'video') localVideo.srcObject = localStream;
       if (kind === 'audio' && muted) track.enabled = false;
       if (kind === 'video' && cameraOff) track.enabled = false;
-      next.getTracks().filter((item) => item !== track).forEach((item) => item.stop());
       await fillDevices();
     } catch (error) {
       setStatus(error.message || 'Could not change that device.');
@@ -332,7 +393,8 @@
     try {
       if (screenTrack) {
         const cameraTrack = localStream?.getVideoTracks()[0];
-        if (cameraTrack && pc) await pc.getSenders().find((sender) => sender.track === screenTrack)?.replaceTrack(cameraTrack);
+        const sender = pc?.getSenders().find((item) => item.track?.kind === 'video');
+        if (cameraTrack && sender) await sender.replaceTrack(cameraTrack);
         screenTrack.stop();
         screenStream = null;
         screenTrack = null;
@@ -431,7 +493,7 @@
     if (!activeCall && !pendingOffer) hideDialog();
   });
 
-  window.setInterval(receiveSignals, 600);
+  window.setInterval(receiveSignals, 500);
   window.addEventListener('beforeunload', () => {
     if (activeCall) navigator.sendBeacon('/api', new Blob([JSON.stringify({
       action: 'signal',
@@ -440,7 +502,7 @@
       senderId: peerId,
       targetId: remotePeer,
       type: 'hangup',
-      payload: '{}'
+      payload: {}
     })], {
       type: 'application/json'
     }));
