@@ -30,7 +30,7 @@ function validDataUrl(data, prefix, maxBytes) {
 }
 
 module.exports = async function handler(req, res) {
-  const databaseUrl = process.env.DATABASE_URL;
+  const databaseUrl = process.env.LC_STORAGE_DATABASE_URL;
   if (!databaseUrl) return send(res, 503, {
     error: 'Neon is not configured. Add DATABASE_URL in Vercel project environment variables.'
   });
